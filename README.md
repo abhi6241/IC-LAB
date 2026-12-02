@@ -41,6 +41,42 @@ All results below are **simulation results**, not silicon measurements. The valu
 
 ---
 
+## How to reproduce the simulations
+
+This repository stores the resulting plots, not the Cadence libraries or testbench netlists. To rerun an experiment, rebuild the schematic and testbench using the device sizes and bias values listed in each section.
+
+### Prerequisites
+
+- Cadence Virtuoso Schematic Editor and ADE L (or ADE Explorer).
+- A 45 nm GP PDK with the `g45n1svt` NMOS and `g45p1avt` PMOS models, with the model libraries configured in ADE.
+- A behavioural op-amp model for the Schmitt trigger, sample-and-hold, and R-2R experiments (use the model available in your lab).
+- The device sizes from the schematics. Sizes are given in nm or µm exactly as annotated.
+
+### General workflow
+
+1. Create a library and a `schematic` cellview for the experiment.
+2. Place the devices, set **W**, **L**, and **m**, wire the circuit, add the input/output pins, and click **Check and Save**.
+3. Create a symbol from the cellview (**Create → Cellview → From Cellview**).
+4. Create a new test schematic, instantiate the symbol, add the supplies and stimulus sources, and connect the ground.
+5. Launch **ADE L**, point it at the test schematic, load the model libraries, and set the design variables.
+6. Choose the analysis, set the sweep range or stop time, select the signals to plot, and click **Run**.
+7. Use the marker/calculator to measure the values, then save or export the waveform.
+
+### Analysis settings at a glance
+
+| Experiment | Analysis | Sweep / stop time | Main signals |
+|------------|----------|-------------------|--------------|
+| CMOS NAND | DC (transfer) and transient (logic) | DC 0–0.9 V; transient ≈40 ns | `A`, `B`, `Y` |
+| Wilson current mirror | DC and AC | DC 0–1.1 V; AC 1 Hz–1 GHz | `/NM2/D` |
+| OTA | Transient | ≈5 ms | `Nout`, `/net6` |
+| Schmitt trigger | Transient | ≈8 µs | input, output |
+| Sample-and-hold | Transient | ≈2 ms | input, pulse, output |
+| R-2R DAC | Transient | 1 ms (plotted interval 300 ns) | `/net1`, `/b0`, `/b2` |
+
+> These are starting values. Increase the stop time if you need more cycles, and make sure the time step is small enough to resolve the switching edges.
+
+---
+
 ## 1. CMOS NAND gate
 
 ### Aim
@@ -67,8 +103,16 @@ so the output is low **only** when both inputs are high.
 
 ### Simulation setup
 - DC sweep of the input voltage from 0 to 900 mV.
-- The input and output ports are annotated as `Vin` and `Vout`.
+- The input and output ports are annotated as `A`, `B`, and `Y` (`vout` in the archived schematic).
 - The DC response is plotted as $V_{out}$ versus the swept DC input.
+
+### How to run
+
+1. Build the NAND schematic with the NMOS pair in series and the PMOS pair in parallel, using the sizes listed above. Set $V_{DD}=0.9\,\text{V}$ and add pins `A`, `B`, and `Y`.
+2. Create the symbol and place it in a test schematic. Connect the $V_{DD}$ source and ground.
+3. **For the DC transfer curve:** hold `B` at 0.9 V (logic 1), connect a `vdc` source to `A`, choose **dc** analysis, and sweep `A` from 0 to 0.9 V. Plot `Y`.
+4. **For logic verification:** replace `A` and `B` with `vpulse` sources swinging between 0 and 0.9 V. Set their delays and pulse widths so the combinations 00 → 01 → 10 → 11 appear. Choose **tran** analysis with a stop time of about 40 ns and plot `A`, `B`, and `Y`.
+5. Run the simulation and use the calculator or measurement tool to record $V_{OH}$, $V_{OL}$, and the power.
 
 ### Results
 
@@ -113,6 +157,15 @@ and the output behaves as a stiff current source.
 - **DC analysis:** sweep the output-node voltage from 0 to 1.1 V and plot the mirror output current.
 - **AC analysis:** sweep frequency and plot the phase response of the output current.
 
+### How to run
+
+1. Build the three-transistor mirror with the NMOS sizes listed above. Connect $V_{DD}=1.2\,\text{V}$ and ground, and connect the $30\,\mu\text{A}$ DC source to the reference branch.
+2. Create the symbol and a test schematic. Set the input source AC magnitude to 5 mV and its frequency to 1 kHz.
+3. **For the DC response:** add a `vdc` source at the output drain, choose **dc** analysis, and sweep that source from 0 to 1.1 V. Plot the drain current of `NM2` (`/NM2/D`).
+4. **For the AC response:** enable **ac** analysis, sweep the frequency from 1 Hz to 1 GHz, and plot the magnitude and phase of `/NM2/D`.
+5. Run the simulation and use markers to check that the DC current stays flat and to read the phase at low and high frequency.
+6. The manual also mentions a transient step; for that, apply a small sine at the input and plot the output current versus time.
+
 ### Results
 
 <p align="center">
@@ -153,6 +206,15 @@ $$
 - Transient analysis in ADE.
 - Input and output waveforms are plotted together.
 - The measurement tool is used to record the output swing and slope.
+
+### How to run
+
+1. Build the OTA with the NMOS differential pair, the PMOS current-mirror load, the $50\,\mu\text{A}$ tail source, and the $10\,\text{pF}$ output capacitor, using the sizes listed above.
+2. Create the symbol and a test schematic. Connect $V_{DD}=1.8\,\text{V}$ and ground, and bias the input common mode at about 1 V.
+3. Apply a $1\,\text{mV}$, 1 kHz sine to the input; keep the other input at its DC common-mode level.
+4. In ADE L choose **tran** analysis, set the stop time to about 5 ms so that several cycles are visible, and select moderate accuracy.
+5. Save and plot `Nout` and `/net6`. Use the measurement tool to record the peak-to-peak output swing and the slope $dy/dx$.
+6. Run the simulation and compare the measured gain with the expected value.
 
 ### Results
 
@@ -202,6 +264,14 @@ In a Schmitt trigger the output changes state at one input level when the input 
 - Transient analysis in ADE.
 - The input sine and the output square wave are plotted on the same time axis.
 
+### How to run
+
+1. Build the op-amp Schmitt trigger with the positive-feedback resistor network. Set the op-amp gain to 1 M, unity-gain frequency to 100 MHz, input resistance to 100 MΩ, input offset to 10 nV, and bias current to 40 nA.
+2. Connect the supplies (+1.8 V and −1.8 V) and ground. Apply a 1 V, 1 MHz sine at the input.
+3. In ADE L choose **tran** analysis and set the stop time to about 8 µs so that several input cycles are captured.
+4. Save and plot the input and output waveforms.
+5. Run the simulation and use markers to read the two trip points and the hysteresis width.
+
 ### Results
 
 <p align="center">
@@ -237,6 +307,14 @@ The switch closes during the sample phase, allowing the hold capacitor to charge
 ### Simulation setup
 - Transient analysis in ADE.
 - Input, sampling pulse, and output are plotted on a common time axis.
+
+### How to run
+
+1. Build the sample-and-hold circuit with the input buffer/switch, hold capacitor, output buffer, and $R_1=10\,\text{k}\Omega$ resistor. Use the 1.2 V single supply.
+2. In the test schematic, apply a 10 mV, 1 kHz sine at the input. Set the `Vpulse` sampling source to swing between 0 and 100 mV at 1 kHz, with a duty cycle that provides a clear sample interval and a clear hold interval.
+3. In ADE L choose **tran** analysis and set the stop time to about 2 ms so that at least two sample/hold cycles are visible.
+4. Save and plot the input, sampling pulse, and output.
+5. Run the simulation, zoom into a sample interval and the following hold interval, and check that the output tracks during sampling and stays flat during hold. Measure the droop if required.
 
 ### Results
 
@@ -290,6 +368,15 @@ $$
 - Transient analysis with a stop time of 1 ms.
 - The four digital inputs are switched through the binary code sequence.
 - The analog output `/net1` and representative bit waveforms are plotted.
+
+### How to run
+
+1. Build the four-bit R-2R ladder with $R=2\,\text{k}\Omega$ and $2R=4\,\text{k}\Omega$. Connect the 5 V reference and the op-amp buffer, and use ±12 V op-amp supplies.
+2. In the test schematic, drive the four input bits with `vpulse` or `vdc` sources switching between 0 and 5 V. Sequence the inputs through the binary codes 0000 to 1111.
+3. Set the op-amp parameters to gain = 1 G, unity-gain frequency = 100 MHz, input resistance = 100 MΩ, input offset = 20 nV, bias current = 40 nA, slew rate = 100 M, and output resistance = 10 Ω.
+4. In ADE L choose **tran** analysis, set the stop time to 1 ms (the archived plot shows the first 300 ns), and select moderate accuracy.
+5. Save and plot `/net1`, `/b0`, and `/b2`.
+6. Run the simulation and verify that the output has 16 monotonic levels and that the step size is close to the ideal LSB.
 
 ### Results
 
